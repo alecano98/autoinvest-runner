@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: alecano98/autoinvest
-          ref: 633083a4ac9270b574ca5b3804ace24fcaab6288
+          ref: 5610caaa206d82edde00678b95bcad3ecceeb766
           token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
           path: private-autoinvest
           persist-credentials: false
@@ -37,4 +37,4 @@ jobs:
           deno-version: v2.x
 
       - name: Type-check Supabase Edge Function
-        run: deno check --no-lock private-autoinvest/supabase/functions/autoinvest-historical-data-proxy/index.ts
+        run: deno check --no-lock private-autoinvest/supabase/functions/autoinvest-historical-data-proxy/index.ts && deno test --no-lock private-autoinvest/supabase/functions/autoinvest-historical-data-proxy/response_test.ts
