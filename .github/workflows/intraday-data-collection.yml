@@ -20,6 +20,11 @@ on:
           - "30"
           - "90"
           - "365"
+      security_probe_only:
+        description: Run OIDC security checks only; do not collect market data
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -70,7 +75,43 @@ jobs:
           fi
           echo "Proxy correctly rejected invalid OIDC audience."
 
+      - name: Verify authorized OIDC identity without accessing market data
+        env:
+          AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESPONSE="$(curl --fail --silent --show-error \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            --get \
+            --data-urlencode "audience=autoinvest-historical-data" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}")"
+          TOKEN="$(python -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "$RESPONSE")"
+          unset RESPONSE
+          echo "::add-mask::$TOKEN"
+          STATUS="$(curl --silent --output /tmp/proxy-health.json --write-out '%{http_code}' \
+            -X POST \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H "X-AutoInvest-Action: health-check" \
+            -H "Content-Type: application/json" \
+            --data '{}' \
+            "${AUTOINVEST_PROXY_URL}")"
+          unset TOKEN
+          if [ "$STATUS" != "200" ]; then
+            echo "Authorized OIDC health check failed (HTTP $STATUS)."
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          with open("/tmp/proxy-health.json", encoding="utf-8") as handle:
+              result = json.load(handle)
+          if result.get("authorized") is not True:
+              raise SystemExit("Proxy did not confirm the authorized workflow identity.")
+          print("Authorized OIDC identity accepted. Market-data credentials configured:", result.get("market_data_configured"))
+          PY
+
       - name: Collect historical SIP bars through read-only proxy
+        if: inputs.security_probe_only == false
         env:
           AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
           LOOKBACK_DAYS: ${{ inputs.lookback_days }}
