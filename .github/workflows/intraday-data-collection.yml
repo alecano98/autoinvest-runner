@@ -25,6 +25,39 @@ on:
         required: true
         default: true
         type: boolean
+      single_symbol_only:
+        description: Restrict this collection to one approved symbol (recommended for the first diagnostic)
+        required: true
+        default: true
+        type: boolean
+      symbol:
+        description: Symbol for the controlled single-symbol diagnostic
+        required: true
+        default: SPY
+        type: choice
+        options:
+          - SPY
+          - QQQ
+          - IWM
+          - DIA
+          - EFA
+          - EEM
+          - TLT
+          - IEF
+          - GLD
+          - SLV
+          - XLK
+          - XLF
+          - XLE
+          - XLV
+          - AAPL
+          - MSFT
+          - NVDA
+          - AMZN
+          - GOOGL
+          - META
+          - JPM
+          - XOM
 
 permissions:
   contents: read
@@ -43,7 +76,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: alecano98/autoinvest
-          ref: d0552c5d15e05c39de1e623ae0733a2b1c526e4e
+          ref: 8bff8751360fc7720a9c3d2bdb6644c4231837e4
           token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
           path: autoinvest
           persist-credentials: false
@@ -116,6 +149,8 @@ jobs:
           AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
           LOOKBACK_DAYS: ${{ inputs.lookback_days }}
           TIMEFRAME: ${{ inputs.timeframe }}
+          SINGLE_SYMBOL_ONLY: ${{ inputs.single_symbol_only }}
+          SYMBOL: ${{ inputs.symbol }}
         working-directory: autoinvest
         shell: bash
         run: |
@@ -136,10 +171,13 @@ jobs:
           unset TOKEN
           START="$(date -u -d "${LOOKBACK_DAYS} days ago" +%Y-%m-%dT%H:%M:%SZ)"
           END="$(date -u -d '20 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"
-          python scripts/download_intraday_bars_via_proxy.py \
-            --timeframe "$TIMEFRAME" \
-            --start "$START" \
-            --end "$END" \
-            --output-dir data/intraday
+          ARGS=(--timeframe "$TIMEFRAME" --start "$START" --end "$END" --output-dir data/intraday)
+          if [ "$SINGLE_SYMBOL_ONLY" = "true" ]; then
+            ARGS+=(--symbols "$SYMBOL")
+            echo "Controlled diagnostic: one approved symbol ($SYMBOL)."
+          else
+            echo "Full approved research universe: default 22 symbols."
+          fi
+          python scripts/download_intraday_bars_via_proxy.py "${ARGS[@]}"
           unset AUTOINVEST_OIDC_TOKEN
 
