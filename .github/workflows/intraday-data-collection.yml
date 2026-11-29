@@ -76,10 +76,3 @@ jobs:
             --output-dir data/intraday
           unset AUTOINVEST_OIDC_TOKEN
 
-      - name: Upload historical research dataset
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: autoinvest-intraday-sip-research
-          path: autoinvest/data/intraday/
-          retention-days: 30
-          if-no-files-found: error
