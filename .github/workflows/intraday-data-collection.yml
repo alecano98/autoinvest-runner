@@ -47,8 +47,6 @@ jobs:
       - name: Collect historical SIP bars through read-only proxy
         env:
           AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
-          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
           LOOKBACK_DAYS: ${{ inputs.lookback_days }}
           TIMEFRAME: ${{ inputs.timeframe }}
         working-directory: autoinvest
@@ -66,6 +64,7 @@ jobs:
             echo "GitHub OIDC token was not issued."
             exit 1
           fi
+          echo "::add-mask::$TOKEN"
           export AUTOINVEST_OIDC_TOKEN="$TOKEN"
           unset TOKEN
           START="$(date -u -d "${LOOKBACK_DAYS} days ago" +%Y-%m-%dT%H:%M:%SZ)"
