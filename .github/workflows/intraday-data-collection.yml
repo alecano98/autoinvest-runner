@@ -21,9 +21,14 @@ on:
           - "90"
           - "365"
       security_probe_only:
-        description: Run OIDC security checks only; do not collect market data
+        description: Run OIDC security checks only; do not access private archives or market data
         required: true
         default: true
+        type: boolean
+      analysis_only:
+        description: Analyze the newest existing private archive without collecting new market data
+        required: true
+        default: false
         type: boolean
       single_symbol_only:
         description: Restrict this collection to one approved symbol (recommended for the first diagnostic)
@@ -76,7 +81,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: alecano98/autoinvest
-          ref: 8bff8751360fc7720a9c3d2bdb6644c4231837e4
+          ref: 9166e70bbfd280fe9a1efdae67ea3ccbe5cfcbe0
           token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
           path: autoinvest
           persist-credentials: false
@@ -144,7 +149,7 @@ jobs:
           PY
 
       - name: Collect historical SIP bars through read-only proxy
-        if: inputs.security_probe_only == false
+        if: inputs.security_probe_only == false && inputs.analysis_only == false
         env:
           AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
           LOOKBACK_DAYS: ${{ inputs.lookback_days }}
@@ -181,3 +186,27 @@ jobs:
           python scripts/download_intraday_bars_via_proxy.py "${ARGS[@]}"
           unset AUTOINVEST_OIDC_TOKEN
 
+      - name: Analyze newest private intraday archive (no orders)
+        if: inputs.security_probe_only == false
+        env:
+          AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
+        working-directory: autoinvest
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESPONSE="$(curl --fail --silent --show-error \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            --get \
+            --data-urlencode "audience=autoinvest-historical-data" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}")"
+          TOKEN="$(python -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "$RESPONSE")"
+          unset RESPONSE
+          if [ -z "$TOKEN" ]; then
+            echo "GitHub OIDC token was not issued."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+          export AUTOINVEST_OIDC_TOKEN="$TOKEN"
+          unset TOKEN
+          python scripts/analyze_intraday_archive.py
+          unset AUTOINVEST_OIDC_TOKEN
