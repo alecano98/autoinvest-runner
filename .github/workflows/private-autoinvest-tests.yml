@@ -1,0 +1,49 @@
+name: Private AutoInvest tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Private AutoInvest branch or tag to test"
+        required: true
+        default: "feat/position-review-diagnostic"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-autoinvest-tests
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout private AutoInvest source
+        uses: actions/checkout@v4
+        with:
+          repository: alecano98/autoinvest
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
+          path: autoinvest
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        working-directory: autoinvest
+        run: python -m pip install -r requirements.txt
+
+      - name: Compile Python sources
+        working-directory: autoinvest
+        run: python -m compileall -q app.py autoinvest scripts pages
+
+      - name: Run test suite
+        working-directory: autoinvest
+        run: python -m pytest -q --tb=no --disable-warnings
