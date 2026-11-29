@@ -1,0 +1,88 @@
+name: AutoInvest intraday data collection (OIDC proxy)
+
+on:
+  workflow_dispatch:
+    inputs:
+      timeframe:
+        description: Intraday bar size
+        required: true
+        default: 5Min
+        type: choice
+        options:
+          - 5Min
+          - 15Min
+      lookback_days:
+        description: Calendar days of historical data
+        required: true
+        default: "365"
+        type: choice
+        options:
+          - "30"
+          - "90"
+          - "365"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: autoinvest-intraday-oidc-collection
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout private AutoInvest source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: alecano98/autoinvest
+          ref: feat/secure-alpaca-historical-proxy
+          token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
+          path: autoinvest
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Obtain short-lived GitHub OIDC token
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESPONSE="$(curl --fail --silent --show-error \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            --get \
+            --data-urlencode "audience=autoinvest-historical-data" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}")"
+          TOKEN="$(python -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "$RESPONSE")"
+          if [ -z "$TOKEN" ]; then
+            echo "GitHub OIDC token was not issued."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+          echo "AUTOINVEST_OIDC_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          unset TOKEN RESPONSE
+
+      - name: Collect historical SIP bars through read-only proxy
+        env:
+          AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
+          LOOKBACK_DAYS: ${{ inputs.lookback_days }}
+          TIMEFRAME: ${{ inputs.timeframe }}
+        working-directory: autoinvest
+        shell: bash
+        run: |
+          set -euo pipefail
+          START="$(date -u -d "${LOOKBACK_DAYS} days ago" +%Y-%m-%dT%H:%M:%SZ)"
+          END="$(date -u -d '20 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"
+          python scripts/download_intraday_bars_via_proxy.py \
+            --timeframe "$TIMEFRAME" \
+            --start "$START" \
+            --end "$END" \
+            --output-dir data/intraday
+
+      - name: Upload historical research dataset
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoinvest-intraday-sip-research
+          path: autoinvest/data/intraday/
+          retention-days: 30
+          if-no-files-found: error
