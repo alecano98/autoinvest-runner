@@ -50,7 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          RESPONSE="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+          RESPONSE="$(curl --fail --silent --show-error \
             -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
             --get \
             --data-urlencode "audience=autoinvest-invalid-audience" \
