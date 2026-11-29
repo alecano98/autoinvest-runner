@@ -1,0 +1,40 @@
+name: Private source Deno check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/private-source-deno-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-source-deno-check
+  cancel-in-progress: true
+
+jobs:
+  deno-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout runner repository
+        uses: actions/checkout@v4
+
+      - name: Checkout private AutoInvest source at reviewed commit
+        uses: actions/checkout@v4
+        with:
+          repository: alecano98/autoinvest
+          ref: 4b653569fbe63762f5e58a6344ceb36fb23f2591
+          token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
+          path: private-autoinvest
+          persist-credentials: false
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check Supabase Edge Function
+        run: deno check --no-lock private-autoinvest/supabase/functions/autoinvest-historical-data-proxy/index.ts
