@@ -1,11 +1,10 @@
 name: Validate private AutoInvest source (free hosted runner)
 
 on:
-  pull_request:
+  push:
     branches: [main]
     paths:
       - ".github/workflows/private-source-validation.yml"
-    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -13,7 +12,6 @@ permissions:
 jobs:
   validate:
     # Never expose the private read token to fork-originated pull requests.
-    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -24,7 +22,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: alecano98/autoinvest
-          ref: feat/autonomous-intraday-archive-analysis
+          ref: 9166e70bbfd280fe9a1efdae67ea3ccbe5cfcbe0
           token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
           path: autoinvest
           persist-credentials: false
