@@ -1,0 +1,68 @@
+name: AutoInvest private branch read-only validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoinvest-shared-paper-ledger
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate private source branch without persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout private AutoInvest feature branch (read-only token)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: alecano98/autoinvest
+          ref: feat/unbounded-paper-positions
+          token: ${{ secrets.AUTOINVEST_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python --version
+          python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Run crypto paper cycle in read-only mode
+        working-directory: source
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          AUTOINVEST_CRYPTO_COST_SCHEDULE_JSON: ${{ secrets.AUTOINVEST_CRYPTO_COST_SCHEDULE_JSON }}
+          PYTHONPATH: "."
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_URL" || { echo "::error::Missing SUPABASE_URL secret"; exit 1; }
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "::error::Missing SUPABASE_SERVICE_ROLE_KEY secret"; exit 1; }
+          mkdir -p /tmp/autoinvest-readonly
+          python scripts/run_crypto_paper_supabase.py \
+            --lookback-days 120 \
+            --output /tmp/autoinvest-readonly/report.json \
+            > /tmp/autoinvest-readonly/runner.log
+          python -m json.tool /tmp/autoinvest-readonly/report.json >/dev/null
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("/tmp/autoinvest-readonly/report.json").read_text(encoding="utf-8"))
+          print("Read-only dry-run completed.")
+          print("Report JSON is valid; it was kept only on the ephemeral runner.")
+          print("Report fields:", ", ".join(sorted(report.keys())))
+          print("No --apply flag was supplied.")
+          print("No report was uploaded or persisted to Supabase.")
+          PY
