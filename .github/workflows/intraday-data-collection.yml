@@ -262,7 +262,7 @@ jobs:
           set -euo pipefail
           VENV_DIR="$RUNNER_TEMP/autoinvest-analysis-venv"
           python -m venv "$VENV_DIR"
-          "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check "pandas>=2.0" "numpy>=1.24"
+          "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check "pandas>=2.0" "numpy>=1.24" "requests>=2.31"
           echo "$VENV_DIR/bin" >> "$GITHUB_PATH"
 
       - name: Collect historical SIP bars through read-only proxy
