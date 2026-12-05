@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import io
+import json
+import os
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+import zipfile
+
+import pandas as pd
+
+from autoinvest.intraday_research import analyze_intraday_history
+
+PROXY_URL = "https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy"
+BUCKET = "autoinvest-intraday-private"
+MAX_ARCHIVE_BYTES = 45 * 1024 * 1024
+MAX_REPORT_BYTES = 100 * 1024
+
+
+def post_json(token: str, action: str, payload: dict) -> dict:
+    request = Request(
+        PROXY_URL,
+        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "X-AutoInvest-Action": action,
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=45) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        raise RuntimeError(f"Private research proxy returned HTTP {exc.code} for {action}.") from None
+    except (URLError, TimeoutError, json.JSONDecodeError):
+        raise RuntimeError(f"Private research proxy transport failed for {action}.") from None
+    if not isinstance(result, dict):
+        raise RuntimeError("Private research proxy returned an invalid response.")
+    return result
+
+
+def download_archive(url: str) -> bytes:
+    parsed = urlparse(url)
+    expected_host = urlparse(PROXY_URL).netloc
+    expected_prefix = "/storage/v1/object/sign/autoinvest-intraday-private/"
+    if parsed.scheme != "https" or parsed.netloc != expected_host or not parsed.path.startswith(expected_prefix):
+        raise RuntimeError("Proxy returned a signed URL outside the expected private storage path.")
+    if not parsed.query or parsed.fragment:
+        raise RuntimeError("Proxy returned an invalid signed URL.")
+    try:
+        with urlopen(Request(url, headers={"Accept": "application/zip"}), timeout=120) as response:
+            if response.status != 200:
+                raise RuntimeError("Private archive download did not return HTTP 200.")
+            payload = response.read(MAX_ARCHIVE_BYTES + 1)
+    except (HTTPError, URLError, TimeoutError):
+        raise RuntimeError("Private archive download failed.") from None
+    if not payload or len(payload) > MAX_ARCHIVE_BYTES:
+        raise RuntimeError("Private archive is empty or exceeds the configured size limit.")
+    return payload
+
+
+def main() -> None:
+    token = os.environ.get("AUTOINVEST_OIDC_TOKEN", "").strip()
+    if not token:
+        raise SystemExit("Missing short-lived GitHub OIDC token.")
+
+    signed = post_json(token, "archive-read-sign", {})
+    if signed.get("bucket") != BUCKET or signed.get("visibility") != "private":
+        raise SystemExit("Proxy did not confirm the expected private research bucket.")
+    object_path = signed.get("object_path")
+    if not isinstance(object_path, str) or not object_path.startswith("intraday/"):
+        raise SystemExit("Proxy returned an unexpected source archive path.")
+    payload = download_archive(signed.get("download_url", ""))
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            names = set(archive.namelist())
+            if not {"intraday_bars.csv", "intraday_metadata.json"}.issubset(names):
+                raise RuntimeError("Research archive is missing required files.")
+            metadata = json.loads(archive.read("intraday_metadata.json"))
+            if (
+                not isinstance(metadata, dict)
+                or metadata.get("complete") is not True
+                or metadata.get("data_only_no_orders") is not True
+                or metadata.get("feed") != "SIP"
+                or metadata.get("timeframe") not in {"5Min", "15Min"}
+            ):
+                raise RuntimeError("Research archive failed completeness or data-only validation.")
+            with archive.open("intraday_bars.csv") as handle:
+                bars = pd.read_csv(handle)
+    except (zipfile.BadZipFile, KeyError, json.JSONDecodeError, OSError, ValueError):
+        raise RuntimeError("Private research archive is corrupt or unreadable.") from None
+
+    if bars.empty or len(bars) != int(metadata.get("rows", -1)):
+        raise RuntimeError("Private archive row count does not match its metadata.")
+    report = analyze_intraday_history(
+        bars,
+        timeframe=metadata["timeframe"],
+        holding_bars=3,
+        minimum_review_samples=30,
+    )
+    report.update({
+        "analysis_schema_version": 1,
+        "analysis_engine": "autoinvest.intraday_research.analyze_intraday_history",
+        "source_archive": {
+            "bucket": BUCKET,
+            "object_path": object_path,
+            "feed": metadata["feed"],
+            "provider": metadata.get("provider"),
+            "requested_start": metadata.get("requested_start"),
+            "requested_end": metadata.get("requested_end"),
+            "downloaded_at_utc": metadata.get("downloaded_at_utc"),
+            "rows_in_source_archive": int(metadata["rows"]),
+            "source_archive_complete": True,
+        },
+        "research_safety": {
+            "data_only": True,
+            "orders_submitted": False,
+            "paper_account_modified": False,
+            "capital_allocated": False,
+            "walk_forward_validation": "not_run",
+        },
+        "persistence": "private_append_only_database",
+    })
+    encoded = json.dumps(report, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    if len(encoded) > MAX_REPORT_BYTES:
+        raise SystemExit("Aggregated research report exceeds the safe database payload limit.")
+
+    stored = post_json(token, "analysis-report-write", {
+        "source_archive_path": object_path,
+        "report": report,
+    })
+    if stored.get("stored") is not True:
+        raise SystemExit("Private database did not confirm report persistence.")
+
+    print(json.dumps({
+        "analysis_completed": True,
+        "source_archive_path": object_path,
+        "report_id": stored.get("id"),
+        "report_generated_at": stored.get("generated_at"),
+        "input_rows": report.get("input_rows"),
+        "symbols_analyzed": report.get("symbols_analyzed"),
+        "analysis_type": report.get("analysis_type"),
+        "orders_submitted": False,
+        "paper_account_modified": False,
+        "capital_allocated": False,
+        "raw_bars_exported": False,
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()
