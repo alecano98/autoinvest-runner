@@ -164,6 +164,19 @@ def main() -> None:
         "input_rows": report.get("input_rows"),
         "symbols_analyzed": report.get("symbols_analyzed"),
         "analysis_type": report.get("analysis_type"),
+        "walk_forward": {
+            "analysis_type": walk_forward.get("analysis_type"),
+            "symbols": [
+                {
+                    "symbol": item.get("symbol"),
+                    "status": item.get("status"),
+                    "fold_count": item.get("fold_count"),
+                    "out_of_sample_sessions": item.get("out_of_sample_sessions"),
+                    "aggregate_cost_sensitivity": item.get("aggregate_cost_sensitivity"),
+                }
+                for item in walk_forward.get("symbols", [])
+            ],
+        },
         "orders_submitted": False,
         "paper_account_modified": False,
         "capital_allocated": False,
