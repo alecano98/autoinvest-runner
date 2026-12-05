@@ -163,6 +163,55 @@ jobs:
               raise SystemExit("Proxy did not return the expected sanitized Alpaca probe diagnostics.")
           PY
 
+      - name: Compare direct GitHub-secret Alpaca IEX probe (read-only)
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ALPACA_API_KEY:-}" ] || [ -z "${ALPACA_SECRET_KEY:-}" ]; then
+            echo "Direct Alpaca probe: GitHub credentials missing (values not displayed)."
+            exit 2
+          fi
+          echo "Direct Alpaca credentials configured: True"
+          STATUS_AND_TYPE="$(curl --silent --show-error --max-time 30 \
+            --output /tmp/alpaca-direct-probe.json \
+            --write-out '%{http_code}\n%{content_type}' \
+            --get \
+            -H "APCA-API-KEY-ID: ${ALPACA_API_KEY}" \
+            -H "APCA-API-SECRET-KEY: ${ALPACA_SECRET_KEY}" \
+            --data-urlencode "timeframe=1Day" \
+            --data-urlencode "limit=5" \
+            --data-urlencode "feed=iex" \
+            "https://data.alpaca.markets/v2/stocks/SPY/bars")"
+          unset ALPACA_API_KEY ALPACA_SECRET_KEY
+          HTTP_STATUS="$(printf '%s\n' "$STATUS_AND_TYPE" | sed -n '1p')"
+          CONTENT_TYPE="$(printf '%s\n' "$STATUS_AND_TYPE" | sed -n '2p')"
+          python - "$HTTP_STATUS" "$CONTENT_TYPE" <<'PY'
+          import json, sys
+          status, content_type = sys.argv[1:3]
+          try:
+              with open("/tmp/alpaca-direct-probe.json", encoding="utf-8") as handle:
+                  payload = json.load(handle)
+          except Exception:
+              payload = None
+          bars = payload.get("bars") if isinstance(payload, dict) else None
+          error = payload if isinstance(payload, dict) else {}
+          print("Direct Alpaca IEX probe:", {
+              "http_status": int(status) if status.isdigit() else status,
+              "content_type": content_type,
+              "bars_count": len(bars) if isinstance(bars, list) else None,
+              "provider_code": error.get("code"),
+              "response_format": "json" if isinstance(payload, dict) else "non_json",
+              "feed": "iex", "symbol": "SPY", "timeframe": "1Day",
+          })
+          if status != "200":
+              raise SystemExit("Direct Alpaca IEX probe did not return HTTP 200.")
+          if not isinstance(bars, list):
+              raise SystemExit("Direct Alpaca IEX probe returned no bars array.")
+          PY
+
       - name: Collect historical SIP bars through read-only proxy
         if: inputs.security_probe_only == false && inputs.analysis_only == false
         env:
