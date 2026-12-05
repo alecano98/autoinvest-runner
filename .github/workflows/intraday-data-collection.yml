@@ -113,7 +113,7 @@ jobs:
           fi
           echo "Proxy correctly rejected invalid OIDC audience."
 
-      - name: Verify authorized OIDC identity without accessing market data
+      - name: Verify OIDC identity and run one read-only SPY IEX provider probe
         env:
           AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
         shell: bash
@@ -145,7 +145,22 @@ jobs:
               result = json.load(handle)
           if result.get("authorized") is not True:
               raise SystemExit("Proxy did not confirm the authorized workflow identity.")
-          print("Authorized OIDC identity accepted. Market-data credentials configured:", result.get("market_data_configured"))
+          probe = result.get("provider_probe") or {}
+          print("Authorized OIDC identity accepted.")
+          print("Market-data credentials configured:", result.get("market_data_configured"))
+          print("Alpaca IEX probe:", {
+              "ok": probe.get("ok"),
+              "http_status": probe.get("http_status"),
+              "content_type": probe.get("content_type"),
+              "bars_count": probe.get("bars_count"),
+              "provider_code": probe.get("provider_code"),
+              "failure_stage": probe.get("failure_stage"),
+              "feed": result.get("feed"),
+              "symbol": result.get("symbol"),
+              "timeframe": result.get("timeframe"),
+          })
+          if not isinstance(probe, dict) or "ok" not in probe:
+              raise SystemExit("Proxy did not return the expected sanitized Alpaca probe diagnostics.")
           PY
 
       - name: Collect historical SIP bars through read-only proxy
