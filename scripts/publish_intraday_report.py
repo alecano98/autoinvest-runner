@@ -11,6 +11,7 @@ import zipfile
 import pandas as pd
 
 from autoinvest.intraday_research import analyze_intraday_history
+from autoinvest.intraday_walk_forward import analyze_intraday_walk_forward
 
 PROXY_URL = "https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy"
 BUCKET = "autoinvest-intraday-private"
@@ -102,9 +103,21 @@ def main() -> None:
         holding_bars=3,
         minimum_review_samples=30,
     )
+    walk_forward = analyze_intraday_walk_forward(
+        bars,
+        timeframe=metadata["timeframe"],
+        holding_bars=3,
+        min_train_sessions=30,
+        test_sessions=10,
+        min_test_sessions=5,
+    )
+    report["walk_forward_validation"] = walk_forward
     report.update({
-        "analysis_schema_version": 1,
-        "analysis_engine": "autoinvest.intraday_research.analyze_intraday_history",
+        "analysis_schema_version": 2,
+        "analysis_engine": (
+            "autoinvest.intraday_research.analyze_intraday_history"
+            "+autoinvest.intraday_walk_forward.analyze_intraday_walk_forward"
+        ),
         "source_archive": {
             "bucket": BUCKET,
             "object_path": object_path,
@@ -121,7 +134,14 @@ def main() -> None:
             "orders_submitted": False,
             "paper_account_modified": False,
             "capital_allocated": False,
-            "walk_forward_validation": "not_run",
+            "walk_forward_validation": (
+                "completed"
+                if any(
+                    item.get("status") == "walk_forward_completed"
+                    for item in walk_forward.get("symbols", [])
+                )
+                else "insufficient_history"
+            ),
         },
         "persistence": "private_append_only_database",
     })
