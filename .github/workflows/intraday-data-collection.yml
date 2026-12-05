@@ -113,7 +113,7 @@ jobs:
           fi
           echo "Proxy correctly rejected invalid OIDC audience."
 
-      - name: Verify authorized OIDC identity without accessing market data
+      - name: Verify OIDC identity and run one read-only SPY IEX provider probe
         env:
           AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
         shell: bash
