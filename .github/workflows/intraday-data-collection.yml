@@ -87,6 +87,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Checkout runner research tools
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: runner-tools
+          persist-credentials: false
+          fetch-depth: 1
+
       - name: Verify proxy rejects an invalid OIDC audience
         env:
           AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
@@ -326,5 +335,5 @@ jobs:
           export AUTOINVEST_OIDC_TOKEN="$TOKEN"
           unset TOKEN
           PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python -c "from autoinvest.intraday_research import analyze_intraday_history; print(\"AutoInvest analysis import OK.\")"
-          PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python ../scripts/publish_intraday_report.py
+          PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python ../runner-tools/scripts/publish_intraday_report.py
           unset AUTOINVEST_OIDC_TOKEN
