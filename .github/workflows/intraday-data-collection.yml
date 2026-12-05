@@ -212,6 +212,51 @@ jobs:
               raise SystemExit("Direct Alpaca IEX probe returned no bars array.")
           PY
 
+      - name: Compare GitHub and Supabase Alpaca credential fingerprints (read-only)
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+          AUTOINVEST_PROXY_URL: https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ALPACA_API_KEY:-}" ] || [ -z "${ALPACA_SECRET_KEY:-}" ]; then
+            echo "Credential comparison unavailable: GitHub credentials missing."
+            exit 2
+          fi
+          FINGERPRINT="$(printf '%s\0%s' "$ALPACA_API_KEY" "$ALPACA_SECRET_KEY" | sha256sum | awk '{print $1}')"
+          unset ALPACA_API_KEY ALPACA_SECRET_KEY
+          RESPONSE="$(curl --fail --silent --show-error \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            --get \
+            --data-urlencode "audience=autoinvest-historical-data" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}")"
+          TOKEN="$(python -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "$RESPONSE")"
+          unset RESPONSE
+          echo "::add-mask::$TOKEN"
+          STATUS="$(curl --silent --show-error --max-time 20 \
+            --output /tmp/credential-match.json --write-out '%{http_code}' \
+            -X POST \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H "X-AutoInvest-Action: compare-credentials" \
+            -H "Content-Type: application/json" \
+            --data "{\"fingerprint\":\"$FINGERPRINT\"}" \
+            "${AUTOINVEST_PROXY_URL}")"
+          unset TOKEN FINGERPRINT
+          if [ "$STATUS" != "200" ]; then
+            echo "Credential comparison endpoint failed (HTTP $STATUS)."
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          with open("/tmp/credential-match.json", encoding="utf-8") as handle:
+              result = json.load(handle)
+          match = result.get("credentials_match")
+          if not isinstance(match, bool):
+              raise SystemExit("Credential comparison returned an invalid response.")
+          print("GitHub and Supabase Alpaca credential pairs match:", match)
+          PY
+
       - name: Collect historical SIP bars through read-only proxy
         if: inputs.security_probe_only == false && inputs.analysis_only == false
         env:
