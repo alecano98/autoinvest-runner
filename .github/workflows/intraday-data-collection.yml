@@ -325,5 +325,6 @@ jobs:
           echo "::add-mask::$TOKEN"
           export AUTOINVEST_OIDC_TOKEN="$TOKEN"
           unset TOKEN
-          python scripts/analyze_intraday_archive.py
+          PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python -c "from autoinvest.intraday_research import analyze_intraday_history; print(\"AutoInvest analysis import OK.\")"
+          PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python scripts/analyze_intraday_archive.py
           unset AUTOINVEST_OIDC_TOKEN
