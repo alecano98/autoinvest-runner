@@ -206,10 +206,8 @@ jobs:
               "response_format": "json" if isinstance(payload, dict) else "non_json",
               "feed": "iex", "symbol": "SPY", "timeframe": "1Day",
           })
-          if status != "200":
-              raise SystemExit("Direct Alpaca IEX probe did not return HTTP 200.")
-          if not isinstance(bars, list):
-              raise SystemExit("Direct Alpaca IEX probe returned no bars array.")
+          if status != "200" or not isinstance(bars, list):
+              print("Direct probe failed as a diagnostic result; continuing to credential fingerprint comparison.")
           PY
 
       - name: Compare GitHub and Supabase Alpaca credential fingerprints (read-only)
