@@ -113,7 +113,7 @@ def main() -> None:
     )
     report["walk_forward_validation"] = walk_forward
     report.update({
-        "analysis_schema_version": 2,
+        "analysis_schema_version": 3,
         "analysis_engine": (
             "autoinvest.intraday_research.analyze_intraday_history"
             "+autoinvest.intraday_walk_forward.analyze_intraday_walk_forward"
@@ -173,6 +173,10 @@ def main() -> None:
                     "fold_count": item.get("fold_count"),
                     "out_of_sample_sessions": item.get("out_of_sample_sessions"),
                     "aggregate_cost_sensitivity": item.get("aggregate_cost_sensitivity"),
+                    "session_cluster_bootstrap": item.get("session_cluster_bootstrap"),
+                    "out_of_sample_daily_gross_strategy": item.get("out_of_sample_daily_gross_strategy"),
+                    "buy_and_hold_session_baseline": item.get("buy_and_hold_session_baseline"),
+                    "time_exposure_matched_buy_and_hold_proxy": item.get("time_exposure_matched_buy_and_hold_proxy"),
                 }
                 for item in walk_forward.get("symbols", [])
             ],
