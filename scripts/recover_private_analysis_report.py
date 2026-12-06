@@ -74,6 +74,86 @@ def post_sign_request(token: str, report_id: str, object_path: str) -> str:
     return url
 
 
+def post_upload_sign_request(token: str, size: int) -> tuple[str, str]:
+    payload = json.dumps({"size": size, "kind": "analysis"}, separators=(",", ":")).encode()
+    request = urllib.request.Request(
+        PROXY_URL,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "X-AutoInvest-Action": "archive-sign",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=45) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        raise SystemExit("Private summary upload authorization failed.") from None
+    if (
+        not isinstance(result, dict)
+        or result.get("bucket") != BUCKET
+        or result.get("visibility") != "private"
+        or result.get("append_only") is not True
+        or result.get("max_bytes", 0) < size
+    ):
+        raise SystemExit("Proxy did not authorize a private append-only summary archive.")
+    object_path = result.get("object_path")
+    if not isinstance(object_path, str) or not PATH_RE.fullmatch(object_path):
+        raise SystemExit("Proxy returned a non-canonical private summary path.")
+    url = result.get("upload_url")
+    parsed = urllib.parse.urlparse(url if isinstance(url, str) else "")
+    expected = urllib.parse.urlparse(PROXY_URL)
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != expected.netloc
+        or not parsed.path.startswith(f"/storage/v1/object/upload/sign/{BUCKET}/analysis/")
+        or not parsed.query
+        or parsed.fragment
+    ):
+        raise SystemExit("Proxy returned a signed upload URL outside the private analysis path.")
+    return url, object_path
+
+
+def build_summary_archive(summary: dict, source_report_id: str) -> tuple[bytes, str]:
+    raw = json.dumps(summary, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    manifest = {
+        "artifact_type": "autoinvest_private_analysis_summary",
+        "artifact_schema_version": 1,
+        "source_report_id": source_report_id,
+        "summary_json_bytes": len(raw),
+        "summary_json_sha256": digest,
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        archive.writestr("analysis_summary.json", raw)
+        archive.writestr("manifest.json", json.dumps(manifest, separators=(",", ":")).encode())
+    payload = buffer.getvalue()
+    if not payload or len(payload) > MAX_ARCHIVE_BYTES:
+        raise SystemExit("Private analysis summary archive is empty or too large.")
+    return payload, digest
+
+
+def upload_summary_archive(token: str, payload: bytes, source_report_id: str) -> tuple[str, str]:
+    url, object_path = post_upload_sign_request(token, len(payload))
+    request = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/zip", "x-upsert": "false"},
+        method="PUT",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            if response.status not in (200, 201):
+                raise SystemExit("Private append-only summary upload did not succeed.")
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+        raise SystemExit("Private append-only summary upload failed.") from None
+    return object_path, hashlib.sha256(payload).hexdigest()
+
+
 def download_zip(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"Accept": "application/zip"})
     try:
@@ -184,12 +264,27 @@ def main() -> None:
     token = os.environ.get("AUTOINVEST_OIDC_TOKEN", "").strip()
     if not token:
         raise SystemExit("Missing ephemeral GitHub OIDC token.")
-    url = post_sign_request(token, report_id, object_path)
-    del token
-    payload = download_zip(url)
-    report, manifest = load_report(payload)
-    result = summarize(report, len(payload), manifest)
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    download_url = post_sign_request(token, report_id, object_path)
+    source_payload = download_zip(download_url)
+    report, source_manifest = load_report(source_payload)
+    result = summarize(report, len(source_payload), source_manifest)
+    result["source_report_id"] = report_id
+    summary_payload, summary_digest = build_summary_archive(result, report_id)
+    summary_path, archive_digest = upload_summary_archive(token, summary_payload, report_id)
+    del token, source_payload, report
+    # Public workflow logs contain metadata only; all report-derived analysis stays in private Storage.
+    print(json.dumps({
+        "recovery": "success",
+        "private_summary_saved": True,
+        "bucket": BUCKET,
+        "summary_object_path": summary_path,
+        "summary_json_sha256": summary_digest,
+        "summary_archive_sha256": archive_digest,
+        "summary_archive_bytes": len(summary_payload),
+        "symbol_count": result["walk_forward"]["symbol_count"],
+        "fold_detail_fields_present": result["walk_forward"]["fold_detail_fields_present"],
+        "regime_detail_fields_present": result["walk_forward"]["regime_detail_fields_present"],
+    }, ensure_ascii=False, allow_nan=False))
 
 
 if __name__ == "__main__":
