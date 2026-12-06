@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: alecano98/autoinvest
-          ref: 6b7444f2711f3279652e51749d92e2b0ef7e4875
+          ref: fa5f8946525590a9bee3569e34bdc8079d15298a
           token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
           path: autoinvest
           persist-credentials: false
@@ -334,6 +334,6 @@ jobs:
           echo "::add-mask::$TOKEN"
           export AUTOINVEST_OIDC_TOKEN="$TOKEN"
           unset TOKEN
-          PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python -c "from autoinvest.intraday_research import analyze_intraday_history; from autoinvest.intraday_walk_forward import analyze_intraday_walk_forward; print(\"AutoInvest descriptive and walk-forward analysis imports OK.\")"
+          PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python -c "from autoinvest.intraday_research import analyze_intraday_history; from autoinvest.intraday_walk_forward import analyze_intraday_walk_forward; from autoinvest.intraday_trade_audit import analyze_intraday_trade_audit; print(\"AutoInvest descriptive and walk-forward analysis imports OK.\")"
           PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python ../runner-tools/scripts/publish_intraday_report.py
           unset AUTOINVEST_OIDC_TOKEN
