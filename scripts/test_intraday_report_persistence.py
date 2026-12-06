@@ -1,7 +1,23 @@
 from __future__ import annotations
 
 import json
+import sys
+import types
 import unittest
+
+# The publisher imports the private engine package. These unit tests exercise
+# report assembly only, so stub those entry points without checking out secrets.
+_engine = types.ModuleType("autoinvest")
+_engine.__path__ = []
+sys.modules.setdefault("autoinvest", _engine)
+for _module_name, _function_name in (
+    ("autoinvest.intraday_research", "analyze_intraday_history"),
+    ("autoinvest.intraday_walk_forward", "analyze_intraday_walk_forward"),
+    ("autoinvest.intraday_trade_audit", "analyze_intraday_trade_audit"),
+):
+    _module = types.ModuleType(_module_name)
+    setattr(_module, _function_name, lambda *args, **kwargs: {})
+    sys.modules.setdefault(_module_name, _module)
 
 from publish_intraday_report import (
     attach_analysis_sections,
