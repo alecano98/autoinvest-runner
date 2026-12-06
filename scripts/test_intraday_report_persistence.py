@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 import unittest
 
-from publish_intraday_report import build_compact_report_index, build_minimal_report_index
+from publish_intraday_report import (
+    attach_report_persistence_metadata,
+    build_compact_report_index,
+    build_minimal_report_index,
+)
 
 
 class CompactReportIndexTests(unittest.TestCase):
@@ -88,6 +92,22 @@ class CompactReportIndexTests(unittest.TestCase):
         self.assertEqual(index["trade_level_audit"]["symbols"][0]["baseline_holding_period_trades"], {"count": 12})
         self.assertNotIn("very_large_detail", index["symbols"][0])
         self.assertEqual(index["index_compaction_level"], "minimal")
+
+    def test_proxy_required_provenance_and_safety_metadata_are_attached(self):
+        source_path = "intraday/2026-12-06/research-12345678-1234-1234-1234-123456789012.zip"
+        report = attach_report_persistence_metadata(
+            {"analysis_type": "historical_intraday_descriptive_research"},
+            source_path,
+        )
+        self.assertEqual(report["source_archive"]["object_path"], source_path)
+        self.assertEqual(report["source_archive"]["visibility"], "private")
+        self.assertTrue(report["source_archive"]["append_only"])
+        self.assertEqual(report["research_safety"], {
+            "data_only": True,
+            "orders_submitted": False,
+            "paper_account_modified": False,
+            "capital_allocated": False,
+        })
 
     def test_missing_optional_sections_are_supported(self):
         index = build_compact_report_index(
