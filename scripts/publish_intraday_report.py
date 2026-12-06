@@ -150,6 +150,24 @@ def _pick_fields(value: dict, fields: tuple[str, ...]) -> dict:
     return {key: value[key] for key in fields if key in value}
 
 
+def attach_report_persistence_metadata(report: dict, source_archive_path: str) -> dict:
+    """Add the provenance and data-only assertions required by the private proxy."""
+    enriched = dict(report)
+    enriched["source_archive"] = {
+        "bucket": BUCKET,
+        "object_path": source_archive_path,
+        "visibility": "private",
+        "append_only": True,
+    }
+    enriched["research_safety"] = {
+        "data_only": True,
+        "orders_submitted": False,
+        "paper_account_modified": False,
+        "capital_allocated": False,
+    }
+    return enriched
+
+
 def build_compact_report_index(report: dict, artifact: dict) -> dict:
     """Keep dashboard/report summaries in Postgres; preserve every detail in Storage."""
     index = dict(report)
@@ -310,6 +328,7 @@ def main() -> None:
 
     report["analysis_schema_version"] = 5
     report["persistence"] = "private_append_only_storage_full_report_plus_compact_database_index"
+    report = attach_report_persistence_metadata(report, object_path)
     full_report_bytes = json.dumps(
         report, allow_nan=False, separators=(",", ":")
     ).encode("utf-8")
