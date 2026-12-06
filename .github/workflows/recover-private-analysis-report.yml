@@ -47,13 +47,10 @@ jobs:
         run: |
           set -euo pipefail
           python -m py_compile scripts/recover_private_analysis_report.py
-          python -m unittest scripts/test_recover_private_analysis_report.py -v
+          python scripts/test_recover_private_analysis_report.py
 
       - name: Request GitHub OIDC token
         id: oidc
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
