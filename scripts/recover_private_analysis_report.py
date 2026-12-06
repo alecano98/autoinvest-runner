@@ -20,7 +20,7 @@ PATH_RE = re.compile(r"^analysis/(\d{4}-\d{2}-\d{2})/analysis-([0-9a-f-]{36})\.z
 
 def validate_reference(report_id: str, object_path: str) -> None:
     match = PATH_RE.fullmatch(object_path)
-    if not REPORT_ID_RE.fullmatch(report_id) or not match or match.group(2) != report_id:
+    if not REPORT_ID_RE.fullmatch(report_id) or not match:
         raise SystemExit("Invalid report UUID or non-canonical archive path.")
     if match.group(1) < "2000-01-01" or match.group(1) > "2100-12-31":
         raise SystemExit("Archive date is outside the accepted range.")
