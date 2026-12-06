@@ -102,7 +102,7 @@ def upload_full_report_artifact(token: str, report_bytes: bytes, source_archive_
         or signed.get("append_only") is not True
         or not isinstance(object_path, str)
         or not __import__("re").fullmatch(
-            r"analysis/\\d{4}-\\d{2}-\\d{2}/analysis-[0-9a-f-]{36}\\.zip",
+            r"analysis/[0-9]{4}-[0-9]{2}-[0-9]{2}/analysis-[0-9a-f-]{36}\\.zip",
             object_path,
         )
         or not isinstance(upload_url, str)
