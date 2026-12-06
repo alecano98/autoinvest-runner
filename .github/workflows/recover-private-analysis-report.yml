@@ -42,6 +42,13 @@ jobs:
           set -euo pipefail
           python scripts/recover_private_analysis_report.py --validate-only
 
+      - name: Test report recovery validation and ZIP integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/recover_private_analysis_report.py
+          python -m unittest scripts/test_recover_private_analysis_report.py -v
+
       - name: Request GitHub OIDC token
         id: oidc
         env:
