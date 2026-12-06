@@ -31,9 +31,9 @@ on:
         default: false
         type: boolean
       single_symbol_only:
-        description: Restrict this collection to one approved symbol (recommended for the first diagnostic)
+        description: Restrict collection to one approved symbol (set false to collect the full 22-symbol research universe)
         required: true
-        default: true
+        default: false
         type: boolean
       symbol:
         description: Symbol for the controlled single-symbol diagnostic
@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: alecano98/autoinvest
-          ref: cb6550b7293ee7b8cfa126707e72a030ff634ddd
+          ref: 89ac577a1f20d116c656ea1f5dadc99f96bd556f
           token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
           path: autoinvest
           persist-credentials: false
