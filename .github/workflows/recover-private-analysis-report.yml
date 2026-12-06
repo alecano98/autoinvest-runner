@@ -1,0 +1,78 @@
+name: Recover private AutoInvest analysis report
+
+on:
+  workflow_dispatch:
+    inputs:
+      report_id:
+        description: Existing private report UUID
+        required: true
+        default: "1c4f14ff-1674-42a8-9388-50d2c99ec28b"
+        type: string
+      object_path:
+        description: Exact private Storage object path from the report index
+        required: true
+        default: "analysis/2026-12-06/analysis-3a6fe43a-a1cb-4048-b202-dd025a430381.zip"
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: autoinvest-private-analysis-report-recovery
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout runner tools
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Validate report reference
+        env:
+          REPORT_ID: ${{ inputs.report_id }}
+          OBJECT_PATH: ${{ inputs.object_path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/recover_private_analysis_report.py --validate-only
+
+      - name: Test report recovery validation and ZIP integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/recover_private_analysis_report.py
+          python scripts/test_recover_private_analysis_report.py
+
+      - name: Request GitHub OIDC token
+        id: oidc
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESPONSE="$(curl --fail --silent --show-error \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            --get --data-urlencode "audience=autoinvest-historical-data" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}")"
+          TOKEN="$(python -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "$RESPONSE")"
+          unset RESPONSE
+          if [ -z "$TOKEN" ]; then
+            echo "GitHub OIDC token was not issued."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Download and inspect existing private report
+        env:
+          REPORT_ID: ${{ inputs.report_id }}
+          OBJECT_PATH: ${{ inputs.object_path }}
+          AUTOINVEST_OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/recover_private_analysis_report.py
