@@ -335,5 +335,7 @@ jobs:
           export AUTOINVEST_OIDC_TOKEN="$TOKEN"
           unset TOKEN
           PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python -c "from autoinvest.intraday_research import analyze_intraday_history; from autoinvest.intraday_walk_forward import analyze_intraday_walk_forward; from autoinvest.intraday_trade_audit import analyze_intraday_trade_audit; print(\"AutoInvest descriptive and walk-forward analysis imports OK.\")"
+          PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python -m py_compile ../runner-tools/scripts/publish_intraday_report.py ../runner-tools/scripts/test_intraday_report_persistence.py
+          PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python ../runner-tools/scripts/test_intraday_report_persistence.py
           PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python ../runner-tools/scripts/publish_intraday_report.py
           unset AUTOINVEST_OIDC_TOKEN
