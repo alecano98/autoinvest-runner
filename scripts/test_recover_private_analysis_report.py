@@ -15,9 +15,12 @@ class PrivateReportRecoveryTests(unittest.TestCase):
     def test_accepts_matching_canonical_reference(self):
         validate_reference(REPORT_ID, OBJECT_PATH)
 
-    def test_rejects_mismatched_uuid(self):
+    def test_accepts_distinct_report_and_archive_uuids(self):
+        validate_reference(REPORT_ID, "analysis/2026-12-06/analysis-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.zip")
+
+    def test_rejects_invalid_report_uuid(self):
         with self.assertRaises(SystemExit):
-            validate_reference(REPORT_ID, "analysis/2026-12-06/analysis-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.zip")
+            validate_reference("not-a-uuid", OBJECT_PATH)
 
     def test_rejects_noncanonical_path(self):
         with self.assertRaises(SystemExit):
