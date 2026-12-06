@@ -150,6 +150,14 @@ def _pick_fields(value: dict, fields: tuple[str, ...]) -> dict:
     return {key: value[key] for key in fields if key in value}
 
 
+def attach_analysis_sections(report: dict, walk_forward: dict, trade_audit: dict) -> dict:
+    """Include separately computed validation sections in the persisted full report."""
+    enriched = dict(report)
+    enriched["walk_forward_validation"] = walk_forward
+    enriched["trade_level_audit"] = trade_audit
+    return enriched
+
+
 def attach_report_persistence_metadata(report: dict, source_archive_path: str) -> dict:
     """Add the provenance and data-only assertions required by the private proxy."""
     enriched = dict(report)
@@ -326,6 +334,9 @@ def main() -> None:
         bootstrap_block_sessions=3,
     )
 
+    # The validation modules return independent reports; attach them before
+    # serializing so the full ZIP and compact index actually preserve their results.
+    report = attach_analysis_sections(report, walk_forward, trade_audit)
     report["analysis_schema_version"] = 5
     report["persistence"] = "private_append_only_storage_full_report_plus_compact_database_index"
     report = attach_report_persistence_metadata(report, object_path)
