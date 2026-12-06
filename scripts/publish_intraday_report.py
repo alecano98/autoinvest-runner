@@ -4,6 +4,7 @@ import io
 import json
 import os
 import hashlib
+import re
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -101,8 +102,8 @@ def upload_full_report_artifact(token: str, report_bytes: bytes, source_archive_
         or signed.get("visibility") != "private"
         or signed.get("append_only") is not True
         or not isinstance(object_path, str)
-        or not __import__("re").fullmatch(
-            r"analysis/[0-9]{4}-[0-9]{2}-[0-9]{2}/analysis-[0-9a-f-]{36}\\.zip",
+        or not re.fullmatch(
+            r"analysis/[0-9]{4}-[0-9]{2}-[0-9]{2}/analysis-[0-9a-f-]{36}[.]zip",
             object_path,
         )
         or not isinstance(upload_url, str)
