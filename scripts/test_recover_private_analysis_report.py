@@ -4,7 +4,7 @@ import json
 import unittest
 import zipfile
 
-from recover_private_analysis_report import load_report, validate_reference
+from recover_private_analysis_report import build_summary_archive, load_report, validate_reference
 
 
 REPORT_ID = "1c4f14ff-1674-42a8-9388-50d2c99ec28b"
@@ -40,6 +40,16 @@ class PrivateReportRecoveryTests(unittest.TestCase):
         report, loaded_manifest = load_report(buffer.getvalue())
         self.assertTrue(report["research_safety"]["data_only"])
         self.assertEqual(loaded_manifest["report_json_sha256"], manifest["report_json_sha256"])
+
+    def test_builds_private_summary_zip_with_integrity_manifest(self):
+        payload, digest = build_summary_archive({"walk_forward": {"symbol_count": 22}}, REPORT_ID)
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            self.assertEqual(set(archive.namelist()), {"analysis_summary.json", "manifest.json"})
+            raw = archive.read("analysis_summary.json")
+            manifest = json.loads(archive.read("manifest.json"))
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+        self.assertEqual(manifest["artifact_type"], "autoinvest_private_analysis_summary")
+        self.assertEqual(manifest["source_report_id"], REPORT_ID)
 
     def test_rejects_unexpected_zip_member(self):
         raw = json.dumps({}).encode()
