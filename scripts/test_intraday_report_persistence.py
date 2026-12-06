@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from publish_intraday_report import build_compact_report_index
+from publish_intraday_report import build_compact_report_index, build_minimal_report_index
 
 
 class CompactReportIndexTests(unittest.TestCase):
@@ -54,6 +54,40 @@ class CompactReportIndexTests(unittest.TestCase):
         self.assertNotIn("matched_windows_detail", index["trade_level_audit"]["symbols"][0])
         self.assertIn("matched_windows_detail", full_report["trade_level_audit"]["symbols"][0])
         self.assertLess(len(json.dumps(index, separators=(",", ":")).encode("utf-8")), 100 * 1024)
+
+    def test_minimal_index_retains_per_symbol_core_metrics(self):
+        report = {
+            "input_rows": 100,
+            "symbols": [{
+                "symbol": "QQQ", "status": "historical_evidence_available",
+                "bars": 100, "sessions": 5, "latest_close": 500.0,
+                "gross_forward_return": {"mean_bps": -1.0},
+                "very_large_detail": "x" * 10000,
+            }],
+            "walk_forward_validation": {
+                "analysis_type": "expanding_window",
+                "symbols": [{
+                    "symbol": "QQQ", "status": "walk_forward_completed",
+                    "fold_count": 2, "out_of_sample_sessions": 20,
+                    "fold_detail": "x" * 10000,
+                }],
+            },
+            "trade_level_audit": {
+                "analysis_type": "trade_level_audit",
+                "symbols": [{
+                    "symbol": "QQQ", "oos_sessions": 20,
+                    "baseline_holding_period_trades": {"count": 12},
+                    "trade_ledger": "x" * 10000,
+                }],
+            },
+        }
+        artifact = {"object_path": "analysis/2026-12-06/analysis-12345678-1234-1234-1234-123456789012.zip"}
+        index = build_minimal_report_index(report, artifact)
+        self.assertEqual(index["symbols"][0]["latest_close"], 500.0)
+        self.assertEqual(index["walk_forward_validation"]["symbols"][0]["fold_count"], 2)
+        self.assertEqual(index["trade_level_audit"]["symbols"][0]["baseline_holding_period_trades"], {"count": 12})
+        self.assertNotIn("very_large_detail", index["symbols"][0])
+        self.assertEqual(index["index_compaction_level"], "minimal")
 
     def test_missing_optional_sections_are_supported(self):
         index = build_compact_report_index(
