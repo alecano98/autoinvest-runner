@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import hashlib
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -18,6 +19,7 @@ PROXY_URL = "https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-hi
 BUCKET = "autoinvest-intraday-private"
 MAX_ARCHIVE_BYTES = 45 * 1024 * 1024
 MAX_REPORT_BYTES = 100 * 1024
+ANALYSIS_ARTIFACT_PREFIX = "analysis/"
 
 
 def post_json(token: str, action: str, payload: dict) -> dict:
@@ -63,6 +65,137 @@ def download_archive(url: str) -> bytes:
         raise RuntimeError("Private archive is empty or exceeds the configured size limit.")
     return payload
 
+
+
+def upload_full_report_artifact(token: str, report_bytes: bytes, source_archive_path: str) -> dict:
+    if not report_bytes or len(report_bytes) > MAX_ARCHIVE_BYTES:
+        raise RuntimeError("Full research report is empty or exceeds the private archive limit.")
+    report_sha256 = hashlib.sha256(report_bytes).hexdigest()
+    manifest = {
+        "artifact_type": "autoinvest_intraday_full_research_report",
+        "artifact_schema_version": 1,
+        "analysis_schema_version": 5,
+        "source_archive_path": source_archive_path,
+        "report_json_bytes": len(report_bytes),
+        "report_json_sha256": report_sha256,
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        archive.writestr("intraday_research_report.json", report_bytes)
+        archive.writestr(
+            "manifest.json",
+            json.dumps(manifest, allow_nan=False, separators=(",", ":")).encode("utf-8"),
+        )
+    archive_bytes = buffer.getvalue()
+    if not archive_bytes or len(archive_bytes) > MAX_ARCHIVE_BYTES:
+        raise RuntimeError("Compressed full research report exceeds the private archive limit.")
+
+    signed = post_json(token, "archive-sign", {
+        "size": len(archive_bytes),
+        "kind": "analysis",
+    })
+    object_path = signed.get("object_path")
+    upload_url = signed.get("upload_url")
+    if (
+        signed.get("bucket") != BUCKET
+        or signed.get("visibility") != "private"
+        or signed.get("append_only") is not True
+        or not isinstance(object_path, str)
+        or not __import__("re").fullmatch(
+            r"analysis/\\d{4}-\\d{2}-\\d{2}/analysis-[0-9a-f-]{36}\\.zip",
+            object_path,
+        )
+        or not isinstance(upload_url, str)
+    ):
+        raise RuntimeError("Proxy did not authorize a private append-only analysis artifact.")
+
+    parsed = urlparse(upload_url)
+    expected_host = urlparse(PROXY_URL).netloc
+    expected_prefix = "/storage/v1/object/upload/sign/autoinvest-intraday-private/analysis/"
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != expected_host
+        or not parsed.path.startswith(expected_prefix)
+        or not parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError("Proxy returned a signed upload URL outside the private analysis path.")
+    request = Request(
+        upload_url,
+        data=archive_bytes,
+        headers={"Content-Type": "application/zip", "x-upsert": "false"},
+        method="PUT",
+    )
+    try:
+        with urlopen(request, timeout=180) as response:
+            if response.status not in (200, 201):
+                raise RuntimeError("Private full-report artifact upload did not succeed.")
+    except (HTTPError, URLError, TimeoutError):
+        raise RuntimeError("Private full-report artifact upload failed.") from None
+
+    return {
+        "bucket": BUCKET,
+        "object_path": object_path,
+        "visibility": "private",
+        "append_only": True,
+        "archive_bytes": len(archive_bytes),
+        "report_json_bytes": len(report_bytes),
+        "report_json_sha256": report_sha256,
+        "format": "zip containing JSON and manifest",
+    }
+
+
+def _pick_fields(value: dict, fields: tuple[str, ...]) -> dict:
+    return {key: value[key] for key in fields if key in value}
+
+
+def build_compact_report_index(report: dict, artifact: dict) -> dict:
+    """Keep dashboard/report summaries in Postgres; preserve every detail in Storage."""
+    index = dict(report)
+    walk_forward = report.get("walk_forward_validation", {})
+    if isinstance(walk_forward, dict):
+        walk_fields = (
+            "symbol", "status", "fold_count", "out_of_sample_sessions",
+            "aggregate_cost_sensitivity", "session_cluster_bootstrap",
+            "out_of_sample_daily_gross_strategy", "buy_and_hold_session_baseline",
+            "time_exposure_matched_buy_and_hold_proxy",
+        )
+        index["walk_forward_validation"] = {
+            key: value for key, value in walk_forward.items() if key != "symbols"
+        }
+        index["walk_forward_validation"]["symbols"] = [
+            _pick_fields(item, walk_fields)
+            for item in walk_forward.get("symbols", [])
+            if isinstance(item, dict)
+        ]
+
+    trade_audit = report.get("trade_level_audit", {})
+    if isinstance(trade_audit, dict):
+        audit_fields = (
+            "symbol", "oos_sessions", "baseline_holding_period_trades",
+            "matched_control_summary", "daily_net_sensitivity",
+        )
+        index["trade_level_audit"] = {
+            key: value for key, value in trade_audit.items() if key != "symbols"
+        }
+        index["trade_level_audit"]["symbols"] = [
+            _pick_fields(item, audit_fields)
+            for item in trade_audit.get("symbols", [])
+            if isinstance(item, dict)
+        ]
+
+    index["analysis_schema_version"] = 5
+    index["full_report_artifact"] = artifact
+    index["persistence"] = "private_append_only_storage_full_report_plus_compact_database_index"
+    index["persistence_detail_policy"] = {
+        "full_report_persisted": True,
+        "full_report_format": "private_zip_json",
+        "database_index_persisted": True,
+        "source_archive_preserved": True,
+        "report_details_removed_from_index_only": True,
+        "note": "The complete report, including all trade and matched-control details, is stored in the linked private artifact.",
+    }
+    return index
 
 def main() -> None:
     token = os.environ.get("AUTOINVEST_OIDC_TOKEN", "").strip()
@@ -122,74 +255,34 @@ def main() -> None:
         bootstrap_iterations=2000,
         bootstrap_block_sessions=3,
     )
-    # Keep the persistent report within the existing 100 KB database guard.
-    # Per-window control details can be reconstructed from the immutable source archive.
-    for symbol_result in trade_audit.get("symbols", []):
-        for control in symbol_result.get("matched_non_signal_controls", []):
-            control.pop("matched_windows_detail", None)
-            control["matched_windows_detail_persisted"] = False
-    trade_audit["persistence_detail_policy"] = {
-        "trade_ledger_persisted": True,
-        "matched_control_summary_persisted": True,
-        "matched_control_window_details_persisted": False,
-        "matched_control_window_details_reconstructable_from_source_archive": True,
-        "reason": "Keep the append-only report within the existing database payload limit.",
-    }
-    report["walk_forward_validation"] = walk_forward
-    report["trade_level_audit"] = trade_audit
-    report.update({
-        "analysis_schema_version": 4,
-        "analysis_engine": (
-            "autoinvest.intraday_research.analyze_intraday_history"
-            "+autoinvest.intraday_walk_forward.analyze_intraday_walk_forward"
-            "+autoinvest.intraday_trade_audit.analyze_intraday_trade_audit"
-        ),
-        "source_archive": {
-            "bucket": BUCKET,
-            "object_path": object_path,
-            "feed": metadata["feed"],
-            "provider": metadata.get("provider"),
-            "requested_start": metadata.get("requested_start"),
-            "requested_end": metadata.get("requested_end"),
-            "downloaded_at_utc": metadata.get("downloaded_at_utc"),
-            "rows_in_source_archive": int(metadata["rows"]),
-            "source_archive_complete": True,
-        },
-        "research_safety": {
-            "data_only": True,
-            "orders_submitted": False,
-            "paper_account_modified": False,
-            "capital_allocated": False,
-            "walk_forward_validation": (
-                "completed"
-                if any(
-                    item.get("status") == "walk_forward_completed"
-                    for item in walk_forward.get("symbols", [])
-                )
-                else "insufficient_history"
-            ),
-            "trade_level_audit": (
-                "completed"
-                if any(item.get("oos_sessions", 0) > 0 for item in trade_audit.get("symbols", []))
-                else "insufficient_history"
-            ),
-            "automatic_strategy_promotion": False,
-        },
-        "persistence": "private_append_only_database",
-    })
-    encoded = json.dumps(report, allow_nan=False, separators=(",", ":")).encode("utf-8")
-    if len(encoded) > MAX_REPORT_BYTES:
-        raise SystemExit("Aggregated research report exceeds the safe database payload limit.")
+
+    report["analysis_schema_version"] = 5
+    report["persistence"] = "private_append_only_storage_full_report_plus_compact_database_index"
+    full_report_bytes = json.dumps(
+        report, allow_nan=False, separators=(",", ":")
+    ).encode("utf-8")
+    artifact = upload_full_report_artifact(token, full_report_bytes, object_path)
+    index_report = build_compact_report_index(report, artifact)
+    encoded_index = json.dumps(
+        index_report, allow_nan=False, separators=(",", ":")
+    ).encode("utf-8")
+    if len(encoded_index) > MAX_REPORT_BYTES:
+        raise SystemExit(
+            "Compact report index still exceeds the database payload limit; "
+            "full report artifact is safely stored but the index was not inserted."
+        )
 
     stored = post_json(token, "analysis-report-write", {
         "source_archive_path": object_path,
-        "report": report,
+        "report": index_report,
     })
+
     if stored.get("stored") is not True:
         raise SystemExit("Private database did not confirm report persistence.")
 
     print(json.dumps({
         "analysis_completed": True,
+        "full_report_artifact": artifact,
         "source_archive_path": object_path,
         "report_id": stored.get("id"),
         "report_generated_at": stored.get("generated_at"),
