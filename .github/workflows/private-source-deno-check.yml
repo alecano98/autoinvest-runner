@@ -1,11 +1,13 @@
 name: Private source Deno check
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/private-source-deno-check.yml"
   workflow_dispatch:
+    inputs:
+      source_sha:
+        description: "Exact commit SHA from the private AutoInvest PR to validate"
+        required: true
+        default: "726e771983c1202e9fa63372daa8fcf080a1416d"
+        type: string
 
 permissions:
   contents: read
@@ -17,24 +19,63 @@ concurrency:
 jobs:
   deno-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout runner repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Checkout private AutoInvest source at reviewed commit
+      - name: Validate requested source SHA
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "source_sha must be a full 40-character lowercase commit SHA."
+            exit 1
+          fi
+
+      - name: Checkout private AutoInvest source at exact commit
         uses: actions/checkout@v4
         with:
           repository: alecano98/autoinvest
-          ref: 5610caaa206d82edde00678b95bcad3ecceeb766
+          ref: ${{ inputs.source_sha }}
           token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
           path: private-autoinvest
           persist-credentials: false
+          fetch-depth: 1
+
+      - name: Verify checked-out commit
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        working-directory: private-autoinvest
+        shell: bash
+        run: |
+          actual_sha="$(git rev-parse HEAD)"
+          echo "Requested source commit: $SOURCE_SHA"
+          echo "Checked-out source commit: $actual_sha"
+          test "$actual_sha" = "$SOURCE_SHA"
 
       - name: Set up Deno
         uses: denoland/setup-deno@v2
         with:
-          deno-version: v2.x
+          deno-version: v2.9.8
 
-      - name: Type-check Supabase Edge Function
-        run: deno check --no-lock private-autoinvest/supabase/functions/autoinvest-historical-data-proxy/index.ts && deno test --no-lock private-autoinvest/supabase/functions/autoinvest-historical-data-proxy/response_test.ts
+      - name: Report Deno version
+        run: deno --version
+
+      - name: Check historical data proxy
+        run: deno check --no-lock private-autoinvest/supabase/functions/autoinvest-historical-data-proxy/index.ts
+
+      - name: Test historical data proxy response handling
+        run: deno test --no-lock private-autoinvest/supabase/functions/autoinvest-historical-data-proxy/response_test.ts
+
+      - name: Test private analysis archive reference validation
+        run: deno test --no-lock private-autoinvest/supabase/functions/autoinvest-historical-data-proxy/archive_test.ts
+
+      - name: Test Federal Register CFTC parser
+        run: deno test --no-lock private-autoinvest/supabase/functions/autoinvest-market-monitor/federal-register_test.ts
+
+      - name: Check market monitor
+        run: deno check --no-lock private-autoinvest/supabase/functions/autoinvest-market-monitor/index.ts
