@@ -4,6 +4,7 @@ import json
 import unittest
 
 from publish_intraday_report import (
+    attach_analysis_sections,
     attach_report_persistence_metadata,
     build_compact_report_index,
     build_minimal_report_index,
@@ -92,6 +93,20 @@ class CompactReportIndexTests(unittest.TestCase):
         self.assertEqual(index["trade_level_audit"]["symbols"][0]["baseline_holding_period_trades"], {"count": 12})
         self.assertNotIn("very_large_detail", index["symbols"][0])
         self.assertEqual(index["index_compaction_level"], "minimal")
+
+    def test_analysis_sections_are_attached_before_persistence(self):
+        base = {"analysis_type": "historical_intraday_descriptive_research"}
+        walk_forward = {"analysis_type": "historical_intraday_walk_forward_validation", "symbols": [{"symbol": "AMZN", "fold_count": 3}]}
+        trade_audit = {"analysis_type": "historical_intraday_trade_level_audit", "symbols": [{"symbol": "AMZN", "oos_sessions": 30}]}
+
+        enriched = attach_analysis_sections(base, walk_forward, trade_audit)
+
+        self.assertNotIn("walk_forward_validation", base)
+        self.assertIs(enriched["walk_forward_validation"], walk_forward)
+        self.assertIs(enriched["trade_level_audit"], trade_audit)
+        index = build_compact_report_index(enriched, {"object_path": "analysis/2026-12-06/analysis-12345678-1234-1234-1234-123456789012.zip"})
+        self.assertEqual(index["walk_forward_validation"]["symbols"][0]["fold_count"], 3)
+        self.assertEqual(index["trade_level_audit"]["symbols"][0]["oos_sessions"], 30)
 
     def test_proxy_required_provenance_and_safety_metadata_are_attached(self):
         source_path = "intraday/2026-12-06/research-12345678-1234-1234-1234-123456789012.zip"
