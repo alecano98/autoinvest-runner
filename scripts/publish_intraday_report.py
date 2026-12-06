@@ -198,6 +198,57 @@ def build_compact_report_index(report: dict, artifact: dict) -> dict:
     }
     return index
 
+
+def build_minimal_report_index(report: dict, artifact: dict) -> dict:
+    """Last-resort compact index; all omitted detail remains in the full artifact."""
+    index = {
+        key: value for key, value in report.items()
+        if key not in {"symbols", "walk_forward_validation", "trade_level_audit"}
+    }
+    symbol_fields = (
+        "symbol", "status", "bars", "sessions", "first_bar_utc", "last_bar_utc",
+        "latest_close", "period_close_to_close_return_pct",
+        "daily_realized_volatility_annualized", "maximum_session_close_drawdown_pct",
+        "completed_signal_samples", "current_breakout_signal",
+        "volatility_regime_heuristic", "gross_forward_return",
+    )
+    index["symbols"] = [
+        _pick_fields(item, symbol_fields)
+        for item in report.get("symbols", [])
+        if isinstance(item, dict)
+    ]
+    walk_forward = report.get("walk_forward_validation", {})
+    if isinstance(walk_forward, dict):
+        index["walk_forward_validation"] = {
+            "analysis_type": walk_forward.get("analysis_type"),
+            "symbols": [
+                _pick_fields(item, ("symbol", "status", "fold_count", "out_of_sample_sessions"))
+                for item in walk_forward.get("symbols", [])
+                if isinstance(item, dict)
+            ],
+        }
+    trade_audit = report.get("trade_level_audit", {})
+    if isinstance(trade_audit, dict):
+        index["trade_level_audit"] = {
+            "analysis_type": trade_audit.get("analysis_type"),
+            "symbols": [
+                _pick_fields(item, ("symbol", "oos_sessions", "baseline_holding_period_trades"))
+                for item in trade_audit.get("symbols", [])
+                if isinstance(item, dict)
+            ],
+        }
+    index["analysis_schema_version"] = 5
+    index["full_report_artifact"] = artifact
+    index["persistence"] = "private_append_only_storage_full_report_plus_compact_database_index"
+    index["index_compaction_level"] = "minimal"
+    index["persistence_detail_policy"] = {
+        "full_report_persisted": True,
+        "database_index_persisted": True,
+        "report_details_removed_from_index_only": True,
+        "note": "The linked private artifact contains the complete report and all detailed diagnostics.",
+    }
+    return index
+
 def main() -> None:
     token = os.environ.get("AUTOINVEST_OIDC_TOKEN", "").strip()
     if not token:
@@ -268,8 +319,13 @@ def main() -> None:
         index_report, allow_nan=False, separators=(",", ":")
     ).encode("utf-8")
     if len(encoded_index) > MAX_REPORT_BYTES:
+        index_report = build_minimal_report_index(report, artifact)
+        encoded_index = json.dumps(
+            index_report, allow_nan=False, separators=(",", ":")
+        ).encode("utf-8")
+    if len(encoded_index) > MAX_REPORT_BYTES:
         raise SystemExit(
-            "Compact report index still exceeds the database payload limit; "
+            "Even the minimal report index exceeds the database payload limit; "
             "full report artifact is safely stored but the index was not inserted."
         )
 
