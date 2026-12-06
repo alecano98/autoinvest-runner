@@ -12,6 +12,7 @@ import pandas as pd
 
 from autoinvest.intraday_research import analyze_intraday_history
 from autoinvest.intraday_walk_forward import analyze_intraday_walk_forward
+from autoinvest.intraday_trade_audit import analyze_intraday_trade_audit
 
 PROXY_URL = "https://qfdivgdhtkrjmyprbbmz.supabase.co/functions/v1/autoinvest-historical-data-proxy"
 BUCKET = "autoinvest-intraday-private"
@@ -111,12 +112,37 @@ def main() -> None:
         test_sessions=10,
         min_test_sessions=5,
     )
+    trade_audit = analyze_intraday_trade_audit(
+        bars,
+        timeframe=metadata["timeframe"],
+        min_context_sessions=30,
+        test_sessions=10,
+        holding_periods=(1, 2, 3, 5, 10),
+        cost_sensitivity_bps=(1.0, 2.0, 5.0),
+        bootstrap_iterations=2000,
+        bootstrap_block_sessions=3,
+    )
+    # Keep the persistent report within the existing 100 KB database guard.
+    # Per-window control details can be reconstructed from the immutable source archive.
+    for symbol_result in trade_audit.get("symbols", []):
+        for control in symbol_result.get("matched_non_signal_controls", []):
+            control.pop("matched_windows_detail", None)
+            control["matched_windows_detail_persisted"] = False
+    trade_audit["persistence_detail_policy"] = {
+        "trade_ledger_persisted": True,
+        "matched_control_summary_persisted": True,
+        "matched_control_window_details_persisted": False,
+        "matched_control_window_details_reconstructable_from_source_archive": True,
+        "reason": "Keep the append-only report within the existing database payload limit.",
+    }
     report["walk_forward_validation"] = walk_forward
+    report["trade_level_audit"] = trade_audit
     report.update({
-        "analysis_schema_version": 3,
+        "analysis_schema_version": 4,
         "analysis_engine": (
             "autoinvest.intraday_research.analyze_intraday_history"
             "+autoinvest.intraday_walk_forward.analyze_intraday_walk_forward"
+            "+autoinvest.intraday_trade_audit.analyze_intraday_trade_audit"
         ),
         "source_archive": {
             "bucket": BUCKET,
@@ -142,6 +168,12 @@ def main() -> None:
                 )
                 else "insufficient_history"
             ),
+            "trade_level_audit": (
+                "completed"
+                if any(item.get("oos_sessions", 0) > 0 for item in trade_audit.get("symbols", []))
+                else "insufficient_history"
+            ),
+            "automatic_strategy_promotion": False,
         },
         "persistence": "private_append_only_database",
     })
@@ -179,6 +211,19 @@ def main() -> None:
                     "time_exposure_matched_buy_and_hold_proxy": item.get("time_exposure_matched_buy_and_hold_proxy"),
                 }
                 for item in walk_forward.get("symbols", [])
+            ],
+        },
+        "trade_level_audit": {
+            "analysis_type": trade_audit.get("analysis_type"),
+            "symbols": [
+                {
+                    "symbol": item.get("symbol"),
+                    "oos_sessions": item.get("oos_sessions"),
+                    "baseline_holding_period_trades": item.get("baseline_holding_period_trades"),
+                    "matched_control_summary": item.get("matched_control_summary"),
+                    "daily_net_sensitivity": item.get("daily_net_sensitivity"),
+                }
+                for item in trade_audit.get("symbols", [])
             ],
         },
         "orders_submitted": False,
