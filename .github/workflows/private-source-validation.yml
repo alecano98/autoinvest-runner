@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: alecano98/autoinvest
-          ref: 339f2070dda6f5cf220a1ea534fc1bb35b7c911f
+          ref: c77d5dcdb44d320f6c1fdc33dc3a7aaaef244936
           token: ${{ secrets.AUTOINVEST_READ_TOKEN }}
           path: autoinvest
           persist-credentials: false
