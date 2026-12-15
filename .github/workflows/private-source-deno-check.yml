@@ -19,6 +19,9 @@ concurrency:
 jobs:
   deno-check:
     runs-on: ubuntu-latest
+    environment:
+      name: autoinvest-main
+      deployment: false
     timeout-minutes: 15
     steps:
       - name: Checkout runner repository

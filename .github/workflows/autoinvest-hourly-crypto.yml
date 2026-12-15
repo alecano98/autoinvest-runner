@@ -30,6 +30,9 @@ jobs:
   crypto-paper:
     name: Private-source BTC/ETH paper cycle
     runs-on: ubuntu-latest
+    environment:
+      name: autoinvest-main
+      deployment: false
     timeout-minutes: 30
     steps:
       - name: Checkout private AutoInvest source (read-only token)

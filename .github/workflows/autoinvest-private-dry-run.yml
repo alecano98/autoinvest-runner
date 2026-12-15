@@ -14,6 +14,9 @@ jobs:
   dry-run:
     name: Private algorithm dry-run
     runs-on: ubuntu-latest
+    environment:
+      name: autoinvest-main
+      deployment: false
     timeout-minutes: 90
     steps:
       - name: Checkout private AutoInvest source (read-only token)

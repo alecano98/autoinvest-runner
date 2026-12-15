@@ -14,6 +14,9 @@ jobs:
   test:
     name: Test private AutoInvest branch
     runs-on: ubuntu-latest
+    environment:
+      name: autoinvest-main
+      deployment: false
     timeout-minutes: 30
     steps:
       - name: Checkout private AutoInvest test branch
@@ -22,6 +25,7 @@ jobs:
           repository: alecano98/autoinvest
           ref: feat/adaptive-paper-deployment-budget
           token: ${{ secrets.AUTOINVEST_SOURCE_READ_TOKEN }}
+          persist-credentials: false
           path: source
           persist-credentials: false
 
